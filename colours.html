@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#f7f4ee"><title>Color study</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#f7f4ee;font-family:Arial,Helvetica,sans-serif}body{touch-action:none;-webkit-user-select:none;user-select:none}
+#app{position:fixed;inset:0;overflow:hidden;background:#f7f4ee}
+#palette{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(3,1fr);z-index:2;transition:opacity 1s ease,transform 1.25s ease}
+.swatch{position:relative;min-width:0;min-height:0;background:var(--c)}
+.hex{position:absolute;left:clamp(14px,2.5vw,30px);bottom:clamp(13px,2.5vw,28px);width:112px;padding:5px 0;border:0;border-bottom:1px solid #ffffffa0;outline:0;background:transparent;color:#fff;font:12px Arial,Helvetica,sans-serif;letter-spacing:.08em;text-transform:uppercase;text-shadow:0 1px 5px #0003;z-index:2;-webkit-user-select:text;user-select:text;border-radius:0}
+.swatch.pale .hex{color:#292321;border-bottom-color:#29232170;text-shadow:none}.swatch.pale .picker{border-color:#292321a0}
+.picker{position:absolute;right:clamp(14px,2.5vw,30px);bottom:clamp(13px,2.5vw,28px);width:31px;height:31px;border:1px solid #ffffffc9;border-radius:50%;padding:0;background:transparent;overflow:hidden;z-index:2;cursor:pointer;appearance:none;-webkit-appearance:none}
+.picker::-webkit-color-swatch-wrapper{padding:0}.picker::-webkit-color-swatch{border:0;border-radius:50%}.picker::-moz-color-swatch{border:0;border-radius:50%}
+#stage{position:absolute;inset:0;z-index:1;opacity:0;background:#f7f4ee;transition:opacity 1s ease}
+#app.live #palette{opacity:0;transform:scale(1.02);pointer-events:none}#app.live #stage{opacity:1}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#reveal{position:absolute;inset:0;z-index:4;background:#5B1727;color:#f8e9e7;display:flex;align-items:center;justify-content:center;flex-direction:column;opacity:0;pointer-events:none;transition:none}
+#reveal.show{opacity:1;pointer-events:auto}
+#reveal .fav{font:italic clamp(19px,3vw,29px) Arial,Helvetica,sans-serif;letter-spacing:-.025em;opacity:1;transform:none;transition:none;margin-bottom:9px}
+#reveal .name{font:400 clamp(58px,11vw,128px) Arial,Helvetica,sans-serif;letter-spacing:-.075em;opacity:1;transform:none;transition:none}
+#reveal .code{font:11px Arial,Helvetica,sans-serif;letter-spacing:.18em;margin-top:18px;color:#e9cdd0b8;opacity:1;transition:none}
+#reveal.show .fav,#reveal.show .name,#reveal.show .code{opacity:1;transform:none}
+#reveal .actions{position:absolute;bottom:max(26px,env(safe-area-inset-bottom));display:flex;gap:12px;align-items:center}
+#reveal .share-status{position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);white-space:nowrap;font:11px Arial;color:#f8e9e8b8;letter-spacing:.04em}
+#reveal button{min-height:42px;border:1px solid #f8e9e71c;border-radius:999px;background:transparent;color:#f8e9e8;font:12px Arial;letter-spacing:.08em;cursor:pointer;padding:0 18px}
+
+@media(prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
+</style></head>
+<body><main id="app">
+<div id="palette">
+ <section class="swatch"><input class="picker" type="color" aria-label="Choose color one"><input class="hex" maxlength="7" aria-label="Hex color one" spellcheck="false"></section>
+ <section class="swatch"><input class="picker" type="color" aria-label="Choose color two"><input class="hex" maxlength="7" aria-label="Hex color two" spellcheck="false"></section>
+ <section class="swatch"><input class="picker" type="color" aria-label="Choose color three"><input class="hex" maxlength="7" aria-label="Hex color three" spellcheck="false"></section>
+ <section class="swatch"><input class="picker" type="color" aria-label="Choose color four"><input class="hex" maxlength="7" aria-label="Hex color four" spellcheck="false"></section>
+ <section class="swatch"><input class="picker" type="color" aria-label="Choose color five"><input class="hex" maxlength="7" aria-label="Hex color five" spellcheck="false"></section>
+ <section class="swatch"><input class="picker" type="color" aria-label="Choose color six"><input class="hex" maxlength="7" aria-label="Hex color six" spellcheck="false"></section>
+</div>
+<div id="stage"><canvas id="art"></canvas></div>
+<section id="reveal"><div class="fav">my favourite</div><div class="name">Damson</div><div class="code">#5B1727</div><div class="actions"><button class="share" type="button">ribbit</button><span class="share-status" aria-live="polite"></span></div></section>
+</main>
+<script>
+(()=>{
+'use strict';
+const app=document.querySelector('#app'),palette=document.querySelector('#palette'),canvas=document.querySelector('#art'),ctx=canvas.getContext('2d'),reveal=document.querySelector('#reveal');
+const tiles=[...document.querySelectorAll('.swatch')],colors=[];
+const TAU=Math.PI*2,PAPER='#f7f4ee',DAMSON='#5B1727';
+const rnd=(a,b)=>Math.random()*(b-a)+a,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,t)=>a+(b-a)*t,ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+const randomHex=()=>('#'+Math.floor(Math.random()*0x1000000).toString(16).padStart(6,'0')).toUpperCase();
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+function mixHex(a,b,p){const A=rgb(a),B=rgb(b);return '#'+A.map((v,i)=>Math.round(v+(B[i]-v)*p).toString(16).padStart(2,'0')).join('')}
+
+/* ---------- palette ---------- */
+function setColor(i,c){
+ colors[i]=c;const t=tiles[i],[r,g,b]=rgb(c);
+ t.style.setProperty('--c',c);t.classList.toggle('pale',r*.299+g*.587+b*.114>165);
+ t.querySelector('.picker').value=c.toLowerCase();
+}
+tiles.forEach((tile,i)=>{
+ const picker=tile.querySelector('.picker'),field=tile.querySelector('.hex');
+ setColor(i,randomHex());field.value=colors[i];
+ picker.addEventListener('input',()=>{if(started)return;setColor(i,picker.value.toUpperCase());field.value=colors[i]});
+ field.addEventListener('input',()=>{if(started)return;let v=field.value.trim();if(!v.startsWith('#'))v='#'+v;if(/^#[0-9a-f]{6}$/i.test(v))setColor(i,v.toUpperCase())});
+ field.addEventListener('blur',()=>field.value=colors[i]);
+ field.addEventListener('keydown',e=>{if(e.key==='Enter')field.blur()});
+});
+// A tap that only closes the keyboard should not start the story.
+let wasEditing=false;
+palette.addEventListener('pointerdown',()=>{const a=document.activeElement;wasEditing=!!a&&a.classList.contains('hex')},true);
+palette.addEventListener('click',e=>{
+ if(e.target.closest('input'))return;
+ if(wasEditing){wasEditing=false;document.activeElement.blur();return}
+ begin();
+});
+
+/* ---------- world ---------- */
+const N=64,SUB=3,ITER=3,STEP=1000/60;
+let W=0,H=0,D=1,R=100,GAP=4;
+let started=false,ending=false,finishDone=false,finishStart=0,scene=0,sceneStart=0,clock=0,last=0,acc=0,heldTime=0;
+let bodies=[],ripples=[],paletteBlob=null;
+const fingers=new Map();
+const sceneLengths=[6200,4600,4600,5200,4600],maxHold=2500,sceneCount=5,morphTime=1200;
+let cover=0; // how far the paint reaches past its skin to hide the paper
+
+/* Each chapter has its own material.
+   shape: pull toward rest form · edge: skin tension · smooth: surface · damp: viscosity */
+const MATERIAL=[
+ {shape:.006,edge:.10,smooth:.09,damp:.93 ,plastic:0   }, // swelling paint
+ {shape:.0065,edge:.12,smooth:.09,damp:.988,plastic:0  }, // buoyant jelly
+ {shape:.0085,edge:.14,smooth:.10,damp:.978,plastic:0  }, // flowing tide
+ {shape:.012,edge:.16,smooth:.09,damp:.992,plastic:0   }, // heavy bouncing slime
+ {shape:.030,edge:.30,smooth:.035,damp:.80 ,plastic:.05}  // mouldable clay
+];
+
+/* Rest forms, as radius against angle. */
+function formPoint(kind,i,a,t){
+ const s=i*1.93+.7;
+ if(kind===0){ // poured paint: soft, uneven puddles
+  const r=1+.1*Math.sin(a*2+s+t*.0008)+.07*Math.sin(a*3-s*2-t*.001);
+  return [Math.cos(a)*r,Math.sin(a)*r];
+ }
+ if(kind===1){ // amoeba: slowly changing soft lobes
+  const r=1+.15*Math.sin(a*2+s+t*.00075)+.12*Math.sin(a*3-s-t*.0011)+.05*Math.cos(a*5+t*.0009);
+  return [Math.cos(a)*r,Math.sin(a)*r];
+ }
+ if(kind===2){ // tide: long forms with a wave running through them
+  const x=Math.cos(a)*1.45,y=Math.sin(a)*.68;
+  const v=y+.28*Math.sin(x*2.3-t*.0027+s);
+  return W>H?[-v,x]:[x,v];
+ }
+ if(kind===3){ // slime: rounded and heavy
+  const r=1+.05*Math.sin(a*2+s)+.03*Math.cos(a*3-s);
+  return [Math.cos(a)*r*1.04,Math.sin(a)*r*.96];
+ }
+ // clay: chunky pebbles, slabs and wedges
+ const e=[4,2.6,3.4,2.2,5,3][i%6];
+ let r=Math.pow(Math.pow(Math.abs(Math.cos(a+s*.3)),e)+Math.pow(Math.abs(Math.sin(a+s*.3)),e),-1/e)*.95;
+ r*=1+(i%3===1?.13*Math.cos(a*3+s):0)+(i%3===2?.1*Math.cos(a*2+s):0)+.025*Math.sin(a*5+s);
+ return [Math.cos(a)*r,Math.sin(a)*r];
+}
+function polyArea(x,y){let s=0;for(let i=0,j=N-1;i<N;j=i++)s+=x[j]*y[i]-x[i]*y[j];return s/2}
+/* Scale an outline to a given area and centre it on its own mean. */
+function normalise(x,y,area){
+ let cx=0,cy=0;for(let i=0;i<N;i++){cx+=x[i];cy+=y[i]}cx/=N;cy/=N;
+ for(let i=0;i<N;i++){x[i]-=cx;y[i]-=cy}
+ const k=Math.sqrt(area/Math.max(1,Math.abs(polyArea(x,y))));
+ for(let i=0;i<N;i++){x[i]*=k;y[i]*=k}
+}
+const arr=()=>new Float64Array(N);
+
+function anchors(){
+ return W>H?[[.17,.28],[.5,.25],[.83,.29],[.18,.73],[.51,.75],[.83,.71]]
+           :[[.27,.17],[.74,.19],[.28,.50],[.73,.48],[.27,.82],[.73,.81]];
+}
+function makeBody(color,i){
+ const [ax,ay]=anchors()[i];
+ const b={i,color,base:color,r:R*[1.04,.96,1,1.06,.94,1][i],x:arr(),y:arr(),px:arr(),py:arr(),
+  qx:arr(),qy:arr(),fx:arr(),fy:arr(),tx:arr(),ty:arr(),cx:W*ax,cy:H*ay,rot:0,phase:rnd(0,TAU),offset:0,
+  grow:1,bloom:1,born:i*130,live:false,pop:0,box:[0,0,0,0]};
+ for(let k=0;k<N;k++){
+  const [u,v]=formPoint(0,i,k/N*TAU,0);b.qx[k]=u;b.qy[k]=v;
+ }
+ normalise(b.qx,b.qy,Math.PI*b.r*b.r);
+ for(let k=0;k<N;k++){b.x[k]=b.px[k]=b.cx+b.qx[k]*.14;b.y[k]=b.py[k]=b.cy+b.qy[k]*.14}
+ return b;
+}
+function measure(b){
+ let cx=0,cy=0,x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+ for(let k=0;k<N;k++){const x=b.x[k],y=b.y[k];cx+=x;cy+=y;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+ b.cx=cx/N;b.cy=cy/N;b.box[0]=x0;b.box[1]=y0;b.box[2]=x1;b.box[3]=y1;
+}
+function size(){
+ D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
+ canvas.width=Math.round(W*D);canvas.height=Math.round(H*D);ctx.setTransform(D,0,0,D,0,0);
+ R=Math.sqrt(W*H*.47/6/Math.PI);GAP=clamp(R*.045,3,8);
+}
+function resize(){
+ const ow=W,oh=H,or=R;size();
+ if(!bodies.length||!ow)return;
+ const k=R/or;
+ bodies.forEach(b=>{
+  const nx=b.cx*W/ow,ny=b.cy*H/oh;
+  for(let n=0;n<N;n++){
+   b.x[n]=nx+(b.x[n]-b.cx)*k;b.y[n]=ny+(b.y[n]-b.cy)*k;b.px[n]=b.x[n];b.py[n]=b.y[n];
+   for(const a of [b.qx,b.qy,b.fx,b.fy])a[n]*=k;
+  }
+  b.r*=k;measure(b);
+ });
+ if(finishDone){ctx.fillStyle=DAMSON;ctx.fillRect(0,0,W,H)}
+}
+
+/* ---------- geometry ---------- */
+function inside(b,x,y){
+ let c=false;
+ for(let i=0,j=N-1;i<N;j=i++){
+  const yi=b.y[i],yj=b.y[j];
+  if((yi>y)!==(yj>y)&&x<(b.x[j]-b.x[i])*(y-yi)/(yj-yi)+b.x[i])c=!c;
+ }
+ return c;
+}
+const near={d:0,i:0,j:0,t:0,x:0,y:0};
+function nearest(b,x,y){
+ let best=1e18;
+ for(let i=N-1,j=0;j<N;i=j++){
+  const ax=b.x[i],ay=b.y[i],ex=b.x[j]-ax,ey=b.y[j]-ay;
+  let t=((x-ax)*ex+(y-ay)*ey)/(ex*ex+ey*ey||1);t=t<0?0:t>1?1:t;
+  const qx=ax+ex*t,qy=ay+ey*t,d=(x-qx)*(x-qx)+(y-qy)*(y-qy);
+  if(d<best){best=d;near.i=i;near.j=j;near.t=t;near.x=qx;near.y=qy}
+ }
+ near.d=Math.sqrt(best);return near;
+}
+/* Push the points of A out of B, sharing the movement with B's skin. */
+function separate(A,B){
+ const g=GAP,box=B.box;
+ for(let k=0;k<N;k++){
+  const x=A.x[k],y=A.y[k];
+  if(x<box[0]-g||x>box[2]+g||y<box[1]-g||y>box[3]+g)continue;
+  const isIn=inside(B,x,y),n=nearest(B,x,y);
+  if(!isIn&&n.d>=g)continue;
+  let nx,ny,depth;
+  if(n.d>1e-6){nx=(isIn?n.x-x:x-n.x)/n.d;ny=(isIn?n.y-y:y-n.y)/n.d}
+  else{const l=Math.hypot(A.cx-B.cx,A.cy-B.cy)||1;nx=(A.cx-B.cx)/l;ny=(A.cy-B.cy)/l}
+  depth=isIn?n.d+g:g-n.d;
+  const mA=depth*.52,mB=depth*.5,t=n.t,w=mB/((1-t)*(1-t)+t*t);
+  A.x[k]+=nx*mA;A.y[k]+=ny*mA;
+  B.x[n.i]-=nx*w*(1-t);B.y[n.i]-=ny*w*(1-t);
+  B.x[n.j]-=nx*w*t;B.y[n.j]-=ny*w*t;
+  // paint drags a little where two surfaces rub
+  A.px[k]+=(A.x[k]-A.px[k])*.06;A.py[k]+=(A.y[k]-A.py[k])*.06;
+ }
+}
+function collide(list){
+ list.forEach(measure);
+ for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++){
+  const a=list[i],b=list[j];
+  if(a.box[2]+GAP<b.box[0]||b.box[2]+GAP<a.box[0]||a.box[3]+GAP<b.box[1]||b.box[3]+GAP<a.box[1])continue;
+  separate(a,b);separate(b,a);
+ }
+}
+function walls(b){
+ const m=2;
+ for(let k=0;k<N;k++){
+  if(b.x[k]<m){b.x[k]=m;b.py[k]=lerp(b.py[k],b.y[k],.2)}else if(b.x[k]>W-m){b.x[k]=W-m;b.py[k]=lerp(b.py[k],b.y[k],.2)}
+  if(b.y[k]<m){b.y[k]=m;b.px[k]=lerp(b.px[k],b.x[k],.2)}else if(b.y[k]>H-m){b.y[k]=H-m;b.px[k]=lerp(b.px[k],b.x[k],.2)}
+ }
+}
+
+/* ---------- scene changes: the same shapes are remoulded ---------- */
+function startMorph(kind){
+ bodies.forEach(b=>{
+  measure(b);
+  let sx=0,sy=0;
+  for(let k=0;k<N;k++){
+   const z=1/Math.sqrt(b.bloom*b.grow);b.fx[k]=(b.x[k]-b.cx)*z;b.fy[k]=(b.y[k]-b.cy)*z;
+   const d=Math.atan2(b.fy[k],b.fx[k])-k/N*TAU;sx+=Math.cos(d);sy+=Math.sin(d);
+   b.qx[k]=b.fx[k];b.qy[k]=b.fy[k];
+  }
+  // size is carried separately and eases back on its own
+
+  // keep each point heading the way it already faces, so the form never twists
+  b.offset=Math.atan2(sy,sx);b.rot=0;
+ });
+}
+function updateRest(b,t){
+ const age=t-sceneStart,m=scene===0?1:clamp(age/morphTime,0,1);
+ if(scene===4&&m>=1)return; // clay now remembers what you do to it
+ for(let k=0;k<N;k++){const p=formPoint(scene,b.i,k/N*TAU+(scene?b.offset:0),t);b.tx[k]=p[0];b.ty[k]=p[1]}
+ normalise(b.tx,b.ty,Math.PI*b.r*b.r);
+ const q=ease(m);
+ for(let k=0;k<N;k++){
+  b.qx[k]=scene?lerp(b.fx[k],b.tx[k],q):b.tx[k];
+  b.qy[k]=scene?lerp(b.fy[k],b.ty[k],q):b.ty[k];
+ }
+}
+function nextScene(){
+ if(ending||scene>=sceneCount-1)return;
+ startMorph(scene+1);scene++;sceneStart=clock;heldTime=0;ripples=[];
+}
+
+/* ---------- touch ---------- */
+function point(e){const r=canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
+let rippleAt=0;
+function addRipple(x,y){const now=performance.now();if(now-rippleAt<110)return;rippleAt=now;ripples.push({x,y,r:8,life:1,color:colors[Math.floor(Math.random()*colors.length)]});if(ripples.length>14)ripples.shift()}
+function grab(f,b,x,y){
+ const w=arr(),ox=arr(),oy=arr(),s=b.r*.5;
+ let top=0;
+ for(let k=0;k<N;k++){const dx=b.x[k]-x,dy=b.y[k]-y;w[k]=dx*dx+dy*dy;ox[k]=dx;oy[k]=dy}
+ const min=Math.min(...w);
+ for(let k=0;k<N;k++){w[k]=Math.exp(-(w[k]-min)/(2*s*s));top+=w[k]}
+ measure(b);
+ f.hold={b,w,ox,oy,dx:x-b.cx,dy:y-b.cy,total:top};
+}
+canvas.addEventListener('pointerdown',e=>{
+ if(!started||ending)return;
+ e.preventDefault();try{canvas.setPointerCapture(e.pointerId)}catch(_){}
+ const p=point(e),now=performance.now();
+ const f={x:p.x,y:p.y,tx:p.x,ty:p.y,vx:0,vy:0,sx:p.x,sy:p.y,t:now,still:now,anchorX:p.x,anchorY:p.y,moved:0,hold:null,empty:true};
+ const live=bodies.filter(b=>b.live);
+ let chosen=live.find(b=>inside(b,p.x,p.y));
+ if(!chosen){let d=18;live.forEach(b=>{const n=nearest(b,p.x,p.y);if(n.d<d){d=n.d;chosen=b}})}
+ if(chosen){f.empty=false;grab(f,chosen,p.x,p.y)}
+ else if(scene===0&&live.length){ // splatter: the nearest pool is drawn toward your finger
+  let best=live[0],d=1e9;live.forEach(b=>{const n=nearest(b,p.x,p.y);if(n.d<d){d=n.d;best=b}});
+  const n=nearest(best,p.x,p.y);grab(f,best,n.x,n.y);
+ }
+ fingers.set(e.pointerId,f);
+ if(f.empty)addRipple(p.x,p.y);
+});
+canvas.addEventListener('pointermove',e=>{
+ const f=fingers.get(e.pointerId);if(!f)return;
+ const p=point(e),step=Math.hypot(p.x-f.tx,p.y-f.ty);
+ f.tx=p.x;f.ty=p.y;f.moved+=step;
+ if(Math.hypot(p.x-f.anchorX,p.y-f.anchorY)>10){f.still=performance.now();f.anchorX=p.x;f.anchorY=p.y}
+ if(step>9&&(f.empty||scene===2))addRipple(p.x,p.y);
+});
+let lastTap={t:0,x:0,y:0};
+function release(e){
+ const f=fingers.get(e.pointerId);if(!f)return;
+ fingers.delete(e.pointerId);
+ if(e.type!=='pointerup'||ending)return;
+ const now=performance.now(),p=point(e),dist=Math.hypot(p.x-f.sx,p.y-f.sy),dur=now-f.t;
+ if(f.hold&&dist<10&&dur<240){ // quick tap: the shape wobbles
+  const b=f.hold.b;
+  for(let k=0;k<N;k++){const a=Math.atan2(b.y[k]-p.y,b.x[k]-p.x),d=Math.hypot(b.x[k]-p.x,b.y[k]-p.y),j=Math.exp(-d/(b.r*.8))*b.r*.05;b.px[k]-=Math.cos(a)*j;b.py[k]-=Math.sin(a)*j}
+ }
+ if(f.empty){
+  if(dist>95&&dur<350){ // quick flick on bare paper moves the story on
+   if(scene<sceneCount-1)nextScene();else startEnding(clock);
+  }else if(dist<12&&dur<300){ // double tap on bare paper goes to the ending
+   if(now-lastTap.t<320&&Math.hypot(p.x-lastTap.x,p.y-lastTap.y)<40)startEnding(clock);
+   lastTap={t:now,x:p.x,y:p.y};
+  }
+ }
+}
+['pointerup','pointercancel','lostpointercapture'].forEach(n=>canvas.addEventListener(n,release));
+
+/* ---------- physics ---------- */
+function integrate(b,t){
+ const m=MATERIAL[scene],age=t-sceneStart,blend=scene?clamp(age/morphTime,0,1):1;
+ const prev=MATERIAL[Math.max(0,scene-1)],damp=Math.pow(lerp(prev.damp,m.damp,blend),1/SUB);
+ const [ax,ay]=anchors()[b.i];
+ let fx=0,fy=0;
+ const dx=W*ax-b.cx,dy=H*ay-b.cy;
+ if(!ending){
+  if(scene===1){fx=dx*.00016+Math.sin(t*.0007+b.phase)*.035;fy=dy*.00016+Math.cos(t*.0006+b.phase*2)*.035}
+  else if(scene===2){fx=dx*.00007+Math.sin(t*.0012+b.cy*.011)*.085;fy=dy*.00009+Math.cos(t*.0015+b.cx*.012)*.065}
+  else if(scene===0){fx=dx*.00012;fy=dy*.00012}
+  else if(scene===3){
+   const f=[...fingers.values()].find(f=>f.empty&&!f.hold);
+   if(f){const x=f.x-b.cx,y=f.y-b.cy,l=Math.hypot(x,y)||1;fx=x/l*R*.0075;fy=y/l*R*.0075}
+   else{fy=R*.0062;fx=Math.sin(t*.0011+b.phase)*R*.0006}
+  }else if(scene===4&&age<1800){fx=dx*.0004;fy=dy*.0004}
+ }else{
+  const q=clamp((t-finishStart)/1100,0,1);
+  fx=(W/2-b.cx)*.0019*q;fy=(H/2-b.cy)*.0019*q;
+ }
+ fx/=SUB*SUB;fy/=SUB*SUB;
+ const max=b.r*.07;
+ for(let k=0;k<N;k++){
+  let vx=(b.x[k]-b.px[k])*damp,vy=(b.y[k]-b.py[k])*damp;
+  const v=Math.hypot(vx,vy);if(v>max){vx*=max/v;vy*=max/v}
+  b.px[k]=b.x[k];b.py[k]=b.y[k];b.x[k]+=vx+fx;b.y[k]+=vy+fy;
+ }
+}
+function elastic(b,t){
+ const m=MATERIAL[scene],age=t-sceneStart,blend=scene?clamp(age/morphTime,0,1):1,prev=MATERIAL[Math.max(0,scene-1)];
+ let shape=lerp(prev.shape,m.shape,blend);const edge=lerp(prev.edge,m.edge,blend),smooth=lerp(prev.smooth,m.smooth,blend);
+ if(scene&&blend<1)shape+=.014*Math.sin(blend*Math.PI); // firm up while remoulding
+ const held=[...fingers.values()].some(f=>f.hold&&f.hold.b===b);
+ if(held)shape*=scene===4?.25:.55;
+ measure(b);
+ // shape memory: best-fit rotation of the rest form
+ let dot=0,cross=0;
+ for(let k=0;k<N;k++){const x=b.x[k]-b.cx,y=b.y[k]-b.cy;dot+=b.qx[k]*x+b.qy[k]*y;cross+=b.qx[k]*y-b.qy[k]*x}
+ let ang=Math.atan2(cross,dot);
+ if(scene===2&&!ending)ang*=.9; // tide forms settle back along the current
+ const c=Math.cos(ang),s=Math.sin(ang);
+ const breath=ending?1:scene===1?1+.075*Math.sin(t*.0017+b.phase):1;
+ const scale=Math.sqrt(b.grow*b.bloom*breath)*b.pop;
+ for(let k=0;k<N;k++){
+  const gx=b.cx+(b.qx[k]*c-b.qy[k]*s)*scale,gy=b.cy+(b.qx[k]*s+b.qy[k]*c)*scale;
+  b.x[k]+=(gx-b.x[k])*shape;b.y[k]+=(gy-b.y[k])*shape;
+ }
+ // skin tension
+ for(let i=0;i<N;i++){
+  const j=(i+1)%N,rest=Math.hypot(b.qx[j]-b.qx[i],b.qy[j]-b.qy[i])*scale;
+  const dx=b.x[j]-b.x[i],dy=b.y[j]-b.y[i],d=Math.hypot(dx,dy)||1e-4,k=(d-rest)/d*.5*edge;
+  b.x[i]+=dx*k;b.y[i]+=dy*k;b.x[j]-=dx*k;b.y[j]-=dy*k;
+ }
+ // volume: squash one side and another side bulges
+ const target=Math.abs(polyArea(b.qx,b.qy))*scale*scale;
+ const gx=arr(),gy=arr();let sum=0;
+ for(let i=0;i<N;i++){const a=(i+N-1)%N,z=(i+1)%N;gx[i]=(b.y[z]-b.y[a])/2;gy[i]=(b.x[a]-b.x[z])/2;sum+=gx[i]*gx[i]+gy[i]*gy[i]}
+ const area=polyArea(b.x,b.y),lam=(area-target)/(sum||1)*.45;
+ for(let i=0;i<N;i++){b.x[i]-=gx[i]*lam;b.y[i]-=gy[i]*lam}
+ // surface tension
+ const sx=arr(),sy=arr();
+ for(let i=0;i<N;i++){const a=(i+N-1)%N,z=(i+1)%N;sx[i]=(b.x[a]+b.x[z])/2-b.x[i];sy[i]=(b.y[a]+b.y[z])/2-b.y[i]}
+ for(let i=0;i<N;i++){const a=(i+N-1)%N,z=(i+1)%N;b.x[i]+=(sx[i]-(sx[a]+sx[z])*.35)*smooth;b.y[i]+=(sy[i]-(sy[a]+sy[z])*.35)*smooth}
+}
+function touchForces(t){
+ const now=performance.now();
+ fingers.forEach(f=>{
+  // the working point trails the finger slightly and can't jump through a neighbour
+  const dx=f.tx-f.x,dy=f.ty-f.y,d=Math.hypot(dx,dy),max=R*.065,k=d>max?max/d:1;
+  f.vx=dx*k;f.vy=dy*k;f.x+=f.vx;f.y+=f.vy;
+  const h=f.hold;
+  if(h){
+   const b=h.b;measure(b);
+   // the part under your finger stretches first; the rest follows
+   const mx=(f.x-h.dx-b.cx)*.012,my=(f.y-h.dy-b.cy)*.012;
+   for(let n=0;n<N;n++){
+    const w=h.w[n]*.11;
+    b.x[n]+=(f.x+h.ox[n]-b.x[n])*w+mx;b.y[n]+=(f.y+h.oy[n]-b.y[n])*w+my;
+   }
+   if(!f.empty&&now-f.still>260)b.grow=Math.min(scene===0?1.2:1.7,b.grow+.0045); // press and hold to swell
+  }else if(scene!==3){
+   const rad=R*.4;
+   bodies.forEach(b=>{
+    if(!b.live||f.x<b.box[0]-rad||f.x>b.box[2]+rad||f.y<b.box[1]-rad||f.y>b.box[3]+rad)return;
+    for(let n=0;n<N;n++){
+     const ex=b.x[n]-f.x,ey=b.y[n]-f.y,e=Math.hypot(ex,ey)||1;
+     if(e<rad){const p=(rad-e)*.22;b.x[n]+=ex/e*p;b.y[n]+=ey/e*p}
+    }
+   });
+  }
+ });
+}
+/* Clay keeps the dents and stretches you give it. */
+function mould(b){
+ const touched=[...fingers.values()].some(f=>f.hold?f.hold.b===b:
+  f.x>b.box[0]-R*.4&&f.x<b.box[2]+R*.4&&f.y>b.box[1]-R*.4&&f.y<b.box[3]+R*.4);
+ if(!touched)return;
+ measure(b);
+ const area=Math.abs(polyArea(b.qx,b.qy)),rate=MATERIAL[4].plastic,s=1/Math.sqrt(b.grow);
+ for(let k=0;k<N;k++){b.qx[k]=lerp(b.qx[k],(b.x[k]-b.cx)*s,rate);b.qy[k]=lerp(b.qy[k],(b.y[k]-b.cy)*s,rate)}
+ normalise(b.qx,b.qy,area);
+}
+function simulate(t){
+ const age=t-sceneStart;
+ bodies.forEach(b=>{
+  if(scene===0&&!ending){ // paint hits the paper one splat at a time
+   const p=clamp((age-b.born)/700,0,1);
+   b.live=p>0;b.pop=.14+.86*(1-Math.pow(1-p,3))+Math.sin(p*Math.PI)*.08;
+  }else{b.live=true;b.pop=1}
+  if(!b.live)return;
+  const swell=scene===0&&!ending?1+1.05*ease(clamp((age-1100)/2900,0,1)):1;
+  b.bloom+=(swell-b.bloom)*.07;
+  if(![...fingers.values()].some(f=>f.hold&&f.hold.b===b))b.grow+=(1-b.grow)*(scene===4?.0025:.012);
+  if(!ending)updateRest(b,t);
+ });
+ const full=scene===0&&!ending?ease(clamp((age-2600)/1900,0,1))*R*1.25:0;
+ cover+=(full-cover)*(full>cover?.2:.09);
+ const list=bodies.filter(b=>b.live);
+ for(let s=0;s<SUB;s++){
+  list.forEach(b=>integrate(b,t));
+  touchForces(t);
+  for(let n=0;n<ITER;n++){
+   list.forEach(b=>elastic(b,t));
+   collide(list);
+   list.forEach(walls);
+  }
+ }
+ collide(list);list.forEach(walls);collide(list);collide(list);list.forEach(measure);
+ if(scene===4&&!ending&&age>morphTime)list.forEach(mould);
+ ripples.forEach(r=>{r.r+=3.4;r.life-=.016});ripples=ripples.filter(r=>r.life>0);
+}
+
+/* ---------- drawing ---------- */
+function background(){ctx.fillStyle=PAPER;ctx.fillRect(0,0,W,H)}
+function outline(c,b){
+ c.beginPath();
+ c.moveTo((b.x[N-1]+b.x[0])/2,(b.y[N-1]+b.y[0])/2);
+ for(let i=0;i<N;i++){const j=(i+1)%N;c.quadraticCurveTo(b.x[i],b.y[i],(b.x[i]+b.x[j])/2,(b.y[i]+b.y[j])/2)}
+ c.closePath();
+}
+function draw(t){
+ background();
+ ripples.forEach(r=>{ctx.save();ctx.globalAlpha=r.life*.4;ctx.strokeStyle=r.color;ctx.lineWidth=scene===2?3:2;
+  ctx.beginPath();ctx.ellipse(r.x,r.y,r.r*(scene===2?1.7:1.2),r.r,0,0,TAU);ctx.stroke();ctx.restore()});
+ if(cover>1){
+  // Widest first, narrowest last: each spot of paper takes the colour of its nearest shape,
+  // so the paint meets edge to edge instead of one colour lying over another.
+  ctx.lineJoin='round';
+  for(let w=cover;w>.8;w=w>12?w*.8:w-2){
+   ctx.lineWidth=w*2;
+   bodies.forEach(b=>{if(b.live){ctx.strokeStyle=b.color;outline(ctx,b);ctx.stroke()}});
+  }
+ }
+ bodies.forEach(b=>{if(b.live){ctx.fillStyle=b.color;outline(ctx,b);ctx.fill()}});
+}
+
+/* ---------- ending ---------- */
+const GATHER=1300,TOTAL=4400;
+const wet=document.createElement('canvas'),wctx=wet.getContext('2d');
+let pools=null;
+/* Remember each outline as radius-by-angle, so the liquid starts exactly where the shape was. */
+function takePool(b){
+ measure(b);
+ const pts=[];
+ for(let k=0;k<N;k++){const x=b.x[k]-b.cx,y=b.y[k]-b.cy;pts.push([(Math.atan2(y,x)+TAU)%TAU,Math.hypot(x,y)])}
+ pts.sort((p,q)=>p[0]-q[0]);
+ const rad=new Float32Array(256);
+ for(let n=0,j=0;n<256;n++){
+  const a=n/256*TAU;while(j<N&&pts[j][0]<a)j++;
+  const p=pts[(j+N-1)%N],q=pts[j%N],span=(q[0]-p[0]+TAU)%TAU||1;
+  rad[n]=lerp(p[1],q[1],((a-p[0]+TAU)%TAU)/span);
+ }
+ return {x:b.cx,y:b.cy,rad,b,max:Math.max(...rad)};
+}
+function fastAtan2(y,x){
+ const ax=Math.abs(x),ay=Math.abs(y),z=Math.min(ax,ay)/(Math.max(ax,ay)||1);
+ let a=z*(Math.PI/4+.273*(1-z));
+ if(ay>ax)a=Math.PI/2-a;if(x<0)a=Math.PI-a;return y<0?-a:a;
+}
+/* A liquid field: smooth union of the six pools, with colour carried across the joins. */
+function drawMerge(f,e){
+ const cell=Math.max(1.5,Math.sqrt(W*H/58000)),w=Math.ceil(W/cell),h=Math.ceil(H/cell);
+ if(wet.width!==w||wet.height!==h){wet.width=w;wet.height=h}
+ const img=wctx.createImageData(w,h),px=img.data,fq=ease(f);
+ const k=1+fq*R*.5,kc=2+fq*R*.8,pull=ease(f)*.78,swell=fq*R*.12;
+ const P=pools.map(p=>({x:lerp(p.x,W/2,pull),y:lerp(p.y,H/2,pull),rad:p.rad,max:p.max+swell+R*.05,c:rgb(p.b.color)}));
+ const d=new Float64Array(6),reach=Math.max(k,kc)*3+cell;
+ const wob=Array.from({length:6},(_,n)=>Float32Array.from({length:256},(_,m)=>Math.sin(m/256*TAU*3+e*.003+n*2)*R*.05*fq));
+ for(let j=0,o=0;j<h;j++)for(let i=0;i<w;i++,o+=4){
+  const x=(i+.5)*cell,y=(j+.5)*cell;let min=1e9;
+  for(let n=0;n<6;n++){
+   const p=P[n],dx=x-p.x,dy=y-p.y,dist=Math.sqrt(dx*dx+dy*dy),far=dist-p.max;
+   if(far>reach){d[n]=far;if(far<min)min=far;continue} // too far to matter
+   const a=fastAtan2(dy,dx),u=(a<0?a+TAU:a)*256/TAU,m=u|0;
+   const r=lerp(p.rad[m&255],p.rad[(m+1)&255],u-m)+swell+wob[n][m&255];
+   d[n]=dist-r;if(d[n]<min)min=d[n];
+  }
+  if(min>k*2+cell)continue;
+  let sum=0,cs=0,cr=0,cg=0,cb=0;
+  for(let n=0;n<6;n++){
+   sum+=Math.exp((min-d[n])/k);
+   const q=Math.exp((min-d[n])/kc),c=P[n].c;cs+=q;cr+=c[0]*q;cg+=c[1]*q;cb+=c[2]*q;
+  }
+  const alpha=clamp(.5-(min-k*Math.log(sum))/cell,0,1);
+  if(!alpha)continue;
+  px[o]=cr/cs;px[o+1]=cg/cs;px[o+2]=cb/cs;px[o+3]=alpha*255;
+ }
+ wctx.putImageData(img,0,0);
+ ctx.drawImage(wet,0,0,w*cell,h*cell);
+}
+function startEnding(t){
+ if(ending)return;
+ ending=true;finishStart=t||performance.now();fingers.clear();ripples=[];
+ startMorph(3);
+ bodies.forEach(b=>{b.live=true;b.pop=1;b.grow=1;
+  // relax toward a rounder form so the six can flow together
+  for(let k=0;k<N;k++){const a=k/N*TAU+b.offset;b.tx[k]=Math.cos(a);b.ty[k]=Math.sin(a)}
+  normalise(b.tx,b.ty,Math.PI*b.r*b.r);
+ });
+ scene=1;sceneStart=finishStart-morphTime;
+ setTimeout(showDamson,TOTAL+2500); // backstop if the animation is interrupted
+}
+function drawFinal(t){
+ const e=t-finishStart,mix=ease(clamp((e-600)/2200,0,1));
+ bodies.forEach(b=>{
+  const q=ease(clamp(e/GATHER,0,1));
+  for(let k=0;k<N;k++){b.qx[k]=lerp(b.fx[k],b.tx[k],q);b.qy[k]=lerp(b.fy[k],b.ty[k],q)}
+  b.color=mixHex(b.base,DAMSON,mix);
+ });
+ if(e<GATHER){simulate(t);draw(t);return}
+ // The skins give way: the pools neck together, run into one another and share their colour.
+ const f=clamp((e-GATHER)/1600,0,1);
+ if(!pools)pools=bodies.map(takePool);
+ background();drawMerge(f,e);
+ // One Damson pool wells up from the middle and floods the page.
+ const p=clamp((e-2300)/(TOTAL-2300),0,1);
+ if(p>0){
+  const rad=ease(p)*Math.hypot(W,H)*.85;
+  ctx.fillStyle=DAMSON;ctx.beginPath();
+  for(let i=0;i<=120;i++){
+   const a=i/120*TAU,w=1+(1-p)*(.17*Math.sin(a*3+e*.0021)+.1*Math.cos(a*5-e*.0017));
+   const x=W/2+Math.cos(a)*rad*w,y=H/2+Math.sin(a)*rad*w;
+   if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+  }
+  ctx.closePath();ctx.fill();
+ }
+ if(p>=1)showDamson();
+}
+function showDamson(){
+ if(finishDone)return;
+ finishDone=true;ctx.fillStyle=DAMSON;ctx.fillRect(0,0,W,H);reveal.classList.add('show');
+}
+
+/* ---------- loop ---------- */
+function loop(ts){
+ if(!started||finishDone)return;
+ if(!last)last=ts;
+ const gap=Math.min(100,ts-last);acc=Math.min(acc+gap,STEP*2);last=ts;
+ if(ending&&clock-finishStart>=GATHER){clock+=gap;drawFinal(clock);if(!finishDone)requestAnimationFrame(loop);return}
+ let ran=false;
+ while(acc>=STEP-1&&!finishDone){
+  acc-=STEP;clock+=STEP;ran=true;
+  if(ending){drawFinal(clock)}
+  else{
+   simulate(clock);
+   // a chapter waits (for a while) as long as you are playing with it
+   if(fingers.size&&heldTime<maxHold){heldTime+=STEP;sceneStart+=STEP}
+   if(clock-sceneStart>sceneLengths[scene]){if(scene===sceneCount-1)startEnding(clock);else nextScene()}
+  }
+ }
+ if(ran&&!ending)draw(clock);
+ requestAnimationFrame(loop);
+}
+function begin(){
+ if(started)return;started=true;
+ if(document.activeElement)document.activeElement.blur();
+ tiles.forEach((tile,i)=>{const f=tile.querySelector('.hex');f.value=colors[i];f.readOnly=true;tile.querySelector('.picker').disabled=true});
+ palette.inert=true;
+ app.classList.add('live');size();
+ bodies=colors.map(makeBody);
+ scene=0;clock=sceneStart=performance.now();last=0;
+ // colours are locked now, so the share picture can be made ahead of the tap
+ makePaletteImage().then(b=>paletteBlob=b);
+ requestAnimationFrame(loop);
+}
+
+/* ---------- share ---------- */
+function makePaletteImage(){
+ return new Promise(resolve=>{
+  const out=document.createElement('canvas');out.width=1200;out.height=1500;const c=out.getContext('2d');
+  c.fillStyle=PAPER;c.fillRect(0,0,1200,1500);
+  c.fillStyle='#292321';c.font='36px Arial, Helvetica, sans-serif';c.fillText('A little colour story',84,110);
+  const gap=18,left=84,top=160,cellW=507,cellH=270,rowStep=cellH+62;
+  colors.forEach((hex,i)=>{
+   const col=i%2,row=Math.floor(i/2),x=left+col*(cellW+gap),y=top+row*rowStep;
+   c.fillStyle=hex;c.fillRect(x,y,cellW,cellH);
+   c.fillStyle='#292321';c.font='24px Arial, Helvetica, sans-serif';c.fillText(hex.toUpperCase(),x,y+cellH+34);
+  });
+  const dy=top+3*rowStep+8,dh=1416-dy;
+  c.fillStyle=DAMSON;c.fillRect(84,dy,1032,dh);
+  c.fillStyle='#f8e9e7';c.font='italic 30px Arial, Helvetica, sans-serif';c.fillText('my favourite',120,dy+dh-142);
+  c.font='96px Arial, Helvetica, sans-serif';c.fillText('Damson',116,dy+dh-46);
+  c.font='22px Arial, Helvetica, sans-serif';c.textAlign='right';c.fillText(DAMSON,1080,dy+dh-46);
+  out.toBlob(resolve,'image/png');
+ });
+}
+function saveImage(blob){
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='my-colour-story.png';
+ document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+document.querySelector('.share').addEventListener('click',async e=>{
+ e.currentTarget.textContent='meow';
+ const status=document.querySelector('.share-status');status.textContent='';
+ let blob=paletteBlob;
+ try{
+  if(!blob){blob=await makePaletteImage();if(!blob)throw new Error('Image creation failed');paletteBlob=blob}
+  let file=null;try{file=new File([blob],'my-colour-story.png',{type:'image/png'})}catch(_){}
+  if(file&&navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
+   await navigator.share({files:[file],title:'A little colour story'});status.textContent='Shared';
+  }else{saveImage(blob);status.textContent='Image saved'}
+ }catch(err){
+  if(err&&err.name==='AbortError')return; // share sheet closed
+  if(blob){saveImage(blob);status.textContent='Image saved'}
+  else status.textContent='Could not make image — try again';
+ }
+});
+window.addEventListener('resize',()=>{if(started)resize()});
+})();
+</script></body></html>
